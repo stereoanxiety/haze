@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Haze VERSION 0.1.0 LANGUAGES C CXX)
+project(Haze VERSION 1.0.0 LANGUAGES C CXX)
 
 # --- JUCE --------------------------------------------------------------------
 # Prefer the workspace's local checkout (fast, offline). If it's absent — e.g. a
@@ -18,6 +18,16 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+# --- CLAP support via clap-juce-extensions -----------------------------------
+# Adds a Haze_CLAP target that shares the plugin's code with the VST3/AU. Fetched
+# from upstream so the repo builds CLAP stand-alone with no extra setup.
+include(FetchContent)
+FetchContent_Declare(clap-juce-extensions
+    GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
+    GIT_TAG        0.26.0
+    GIT_SHALLOW    TRUE)
+FetchContent_MakeAvailable(clap-juce-extensions)
+
 # --- UI assets (panel background + knob + LED indicators + power button) -----
 # Embedded as BinaryData so the bundle is self-contained. PIC so it links into
 # the shared plugin format targets.
@@ -33,6 +43,11 @@ juce_add_binary_data(HazeData SOURCES
     Resources/Abuget.ttf)
 set_target_properties(HazeData PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 
+# Copy built plugins into the user plugin folders after a full build (handy for
+# local A/B). Turn OFF in CI — the Windows runner's system VST3 dir needs admin
+# and would fail the build.
+option(HAZE_COPY_AFTER_BUILD "Install built plugins to user plugin folders" ON)
+
 juce_add_plugin(Haze
     COMPANY_NAME              "Stereo Anxiety"
     BUNDLE_ID                 com.stereoanxiety.haze
@@ -43,9 +58,14 @@ juce_add_plugin(Haze
     IS_SYNTH                  FALSE
     NEEDS_MIDI_INPUT          FALSE
     NEEDS_MIDI_OUTPUT         FALSE
-    COPY_PLUGIN_AFTER_BUILD   TRUE)        # install to user plugin folders for A/B
+    COPY_PLUGIN_AFTER_BUILD   ${HAZE_COPY_AFTER_BUILD})   # install to user plugin folders for A/B
 
 juce_generate_juce_header(Haze)
+
+# CLAP build of the same plugin (shares Haze's sources/processor).
+clap_juce_extensions_plugin(TARGET Haze
+    CLAP_ID       "com.stereoanxiety.haze"
+    CLAP_FEATURES audio-effect filter)
 
 target_sources(Haze PRIVATE
     Source/PluginProcessor.cpp
