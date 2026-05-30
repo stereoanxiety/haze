@@ -24,8 +24,9 @@ endif()
 include(FetchContent)
 FetchContent_Declare(clap-juce-extensions
     GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
-    GIT_TAG        0.26.0
-    GIT_SHALLOW    TRUE)
+    # main @ 2026-04-24 — JUCE 8 fix (guards the removed VST mac wrapper include);
+    # the 0.26.0 tag predates it and fails to build against JUCE >= 7.0.6.
+    GIT_TAG        e8de9e8571626633b8541a54c2406fccc4272767)
 FetchContent_MakeAvailable(clap-juce-extensions)
 
 # --- UI assets (panel background + knob + LED indicators + power button) -----
@@ -62,11 +63,6 @@ juce_add_plugin(Haze
 
 juce_generate_juce_header(Haze)
 
-# CLAP build of the same plugin (shares Haze's sources/processor).
-clap_juce_extensions_plugin(TARGET Haze
-    CLAP_ID       "com.stereoanxiety.haze"
-    CLAP_FEATURES audio-effect filter)
-
 target_sources(Haze PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
@@ -86,6 +82,14 @@ target_link_libraries(Haze PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
+
+# CLAP build of the same plugin (shares Haze's sources/processor). Must come
+# AFTER the target is fully configured — clap_juce_extensions_plugin clones the
+# target's compile features/definitions when it creates Haze_CLAP, so calling it
+# before cxx_std_17 + the JUCE defines are set yields a CLAP target missing C++17.
+clap_juce_extensions_plugin(TARGET Haze
+    CLAP_ID       "com.stereoanxiety.haze"
+    CLAP_FEATURES audio-effect filter)
 
 # --- Tests -------------------------------------------------------------------
 option(HAZE_BUILD_TESTS "Build the Haze test executable" ON)
