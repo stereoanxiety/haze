@@ -1,0 +1,105 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(Haze VERSION 0.1.0 LANGUAGES C CXX)
+
+# --- JUCE --------------------------------------------------------------------
+# Prefer the workspace's local checkout (fast, offline). If it's absent — e.g. a
+# fresh clone or CI — fetch JUCE 8.0.13 via FetchContent so the repo builds
+# stand-alone with no extra setup.
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../sources/JUCE/CMakeLists.txt")
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../sources/JUCE
+                     ${CMAKE_BINARY_DIR}/JUCE)
+else()
+    include(FetchContent)
+    FetchContent_Declare(JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG        8.0.13
+        GIT_SHALLOW    TRUE)
+    FetchContent_MakeAvailable(JUCE)
+endif()
+
+# --- UI assets (panel background + knob + LED indicators + power button) -----
+# Embedded as BinaryData so the bundle is self-contained. PIC so it links into
+# the shared plugin format targets.
+juce_add_binary_data(HazeData SOURCES
+    Resources/background.png
+    Resources/led_teal.png
+    Resources/led_chrome.png
+    Resources/button_on.png
+    Resources/button_off.png
+    Resources/knob.png
+    Resources/logo.png
+    Resources/Geist-Regular.ttf
+    Resources/Abuget.ttf)
+set_target_properties(HazeData PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+
+juce_add_plugin(Haze
+    COMPANY_NAME              "Stereo Anxiety"
+    BUNDLE_ID                 com.stereoanxiety.haze
+    PLUGIN_MANUFACTURER_CODE  Stan
+    PLUGIN_CODE               Haz1
+    FORMATS                   AU VST3 Standalone
+    PRODUCT_NAME              "Haze"
+    IS_SYNTH                  FALSE
+    NEEDS_MIDI_INPUT          FALSE
+    NEEDS_MIDI_OUTPUT         FALSE
+    COPY_PLUGIN_AFTER_BUILD   TRUE)        # install to user plugin folders for A/B
+
+juce_generate_juce_header(Haze)
+
+target_sources(Haze PRIVATE
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp)
+
+target_compile_features(Haze PRIVATE cxx_std_17)
+
+target_compile_definitions(Haze PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+target_link_libraries(Haze PRIVATE
+    HazeData
+    juce::juce_audio_utils
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags
+    juce::juce_recommended_warning_flags)
+
+# --- Tests -------------------------------------------------------------------
+option(HAZE_BUILD_TESTS "Build the Haze test executable" ON)
+option(HAZE_COVERAGE    "Instrument the test exe for llvm-cov" OFF)
+
+if (HAZE_BUILD_TESTS)
+    enable_testing()
+
+    juce_add_console_app(Haze_tests PRODUCT_NAME "Haze_tests")
+    target_sources(Haze_tests PRIVATE
+        Tests/test_main.cpp
+        Source/PluginProcessor.cpp
+        Source/PluginEditor.cpp)
+
+    juce_generate_juce_header(Haze_tests)
+    target_include_directories(Haze_tests PRIVATE Source)
+    target_compile_features(Haze_tests PRIVATE cxx_std_17)
+    target_compile_definitions(Haze_tests PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_STANDALONE_APPLICATION=1
+        JUCE_DISPLAY_SPLASH_SCREEN=0)
+    target_link_libraries(Haze_tests PRIVATE
+        HazeData
+        juce::juce_audio_utils
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+    if (HAZE_COVERAGE)
+        target_compile_options(Haze_tests PRIVATE
+            -fprofile-instr-generate -fcoverage-mapping -O0 -g)
+        target_link_options(Haze_tests PRIVATE
+            -fprofile-instr-generate -fcoverage-mapping)
+    endif()
+
+    add_test(NAME Haze_tests COMMAND Haze_tests)
+endif()
